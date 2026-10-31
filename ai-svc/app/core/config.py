@@ -27,10 +27,10 @@ DASHSCOPE_BASE_URL: str = os.getenv(
 DASHSCOPE_MODEL: str = os.getenv("DASHSCOPE_MODEL", "qwen3.6-plus")
 
 # kg-svc（LightRAG 康复知识图谱检索服务，只检索不生成）
-KG_SVC_URL: str = os.getenv("KG_SVC_URL", "http://127.0.0.1:8010")
+KG_SVC_URL: str = os.getenv("KG_SVC_URL", "http://127.0.0.1:18020")
 
 # core-svc（Go 核心服务：视频内容 + 康复方案存储 + 用户认证）。ai-svc 生成方案后调它落库。
-CORE_SVC_URL: str = os.getenv("CORE_SVC_URL", "http://127.0.0.1:8081")
+CORE_SVC_URL: str = os.getenv("CORE_SVC_URL", "http://127.0.0.1:18081")
 
 # 认证：JWT_SECRET 必须与 core-svc / admin-svc 完全一致，否则 ai-svc 解不开 App 令牌。
 # SERVICE_TOKEN 是 ai-svc → core-svc 的内部调用凭证（core-svc 侧 X-Service-Token）。
@@ -49,7 +49,7 @@ DATABASE_ADMIN_URL: str = os.getenv(
 )
 
 # MinIO（对象存储）
-MINIO_ENDPOINT: str = os.getenv("MINIO_ENDPOINT", "localhost:9000")
+MINIO_ENDPOINT: str = os.getenv("MINIO_ENDPOINT", "localhost:19000")
 MINIO_ACCESS_KEY: str = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
 MINIO_SECRET_KEY: str = os.getenv("MINIO_SECRET_KEY", "minioadmin")
 MINIO_BUCKET: str = os.getenv("MINIO_BUCKET", "rehabilitation-files")

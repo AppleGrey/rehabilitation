@@ -36,15 +36,15 @@ func Load() (*Config, error) {
 	_ = godotenv.Load("../.env")
 
 	return &Config{
-		HTTPAddr:       env("HTTP_ADDR", ":8092"),
+		HTTPAddr:       env("HTTP_ADDR", ":18092"),
 		DatabaseURL:    env("DATABASE_URL", "postgresql://postgres@localhost:5432/rehabilitation"),
 		StaticDir:      env("STATIC_DIR", "../frontend-admin/dist"),
-		KgSvcURL:       env("KG_SVC_URL", "http://127.0.0.1:8010"),
-		CoreSvcURL:     env("CORE_SVC_URL", "http://127.0.0.1:8081"),
-		AiSvcURL:       env("AI_SVC_URL", "http://127.0.0.1:8000"),
+		KgSvcURL:       env("KG_SVC_URL", "http://127.0.0.1:18020"),
+		CoreSvcURL:     env("CORE_SVC_URL", "http://127.0.0.1:18081"),
+		AiSvcURL:       env("AI_SVC_URL", "http://127.0.0.1:18000"),
 		JWTSecret:      env("JWT_SECRET", DefaultJWTSecret),
 		ServiceToken:   env("SERVICE_TOKEN", "dev-service-token"),
-		MinIOEndpoint:  env("MINIO_ENDPOINT", "localhost:9000"),
+		MinIOEndpoint:  env("MINIO_ENDPOINT", "localhost:19000"),
 		MinIOAccessKey: env("MINIO_ACCESS_KEY", "minioadmin"),
 		MinIOSecretKey: env("MINIO_SECRET_KEY", "minioadmin"),
 		MinIOBucket:    env("MINIO_BUCKET", "rehabilitation-files"),

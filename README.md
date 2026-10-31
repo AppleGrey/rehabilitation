@@ -5,11 +5,11 @@
 
 | 服务 | 端口 | 说明 |
 |------|------|------|
-| PostgreSQL / MinIO | 5432 / 9000 | 数据库与对象存储（见 `docker-compose.infra.yml`） |
-| core-svc | 8081 | 用户鉴权、视频播放、方案落库 |
-| admin-svc | 8092 | 管理 API 与反向代理 |
-| ai-svc | 8000 | 问诊 SSE、方案、动作评估 |
-| kg-svc | 8010 | LightRAG 图谱检索（只返回上下文） |
+| PostgreSQL / MinIO | 5432 / 19000 | 数据库与对象存储（见 `docker-compose.infra.yml`） |
+| core-svc | 18081 | 用户鉴权、视频播放、方案落库 |
+| admin-svc | 18092 | 管理 API 与反向代理 |
+| ai-svc | 18000 | 问诊 SSE、方案、动作评估 |
+| kg-svc | 18020 | LightRAG 图谱检索（只返回上下文） |
 | frontend-admin | 5173 | 管理平台开发服 |
 
 在另一台服务器上从仓库拉代码后，按顺序启动全部服务，见 **[docs/服务启动指南.md](docs/服务启动指南.md)**。
@@ -38,9 +38,9 @@ pip install -r ai-svc/requirements.txt
 copy .env.example .env
 # 编辑 .env，填入 DEEPSEEK_API_KEY 等
 
-# 3. 启动（默认 8000）
+# 3. 启动（默认 18000）
 cd ai-svc
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 18000
 ```
 
 也可使用根目录脚本（Windows）：
@@ -51,10 +51,10 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 验证：
 
-- 健康检查：<http://127.0.0.1:8000/api/health>
+- 健康检查：<http://127.0.0.1:18000/api/health>
 - 新建会话：`GET /api/session/new`
 
-ai-svc 会通过 `KG_SVC_URL`（默认 `http://127.0.0.1:8010`）调用 kg-svc 做知识检索；使用策略树问诊前需先启动 kg-svc。
+ai-svc 会通过 `KG_SVC_URL`（默认 `http://127.0.0.1:18020`）调用 kg-svc 做知识检索；使用策略树问诊前需先启动 kg-svc。
 
 ---
 
@@ -69,10 +69,10 @@ kg-svc 使用**独立虚拟环境**，与 ai-svc 的 Conda 环境分开。
 copy kg-svc\.env.example kg-svc\.env
 # 编辑 kg-svc/.env，填入 SILICONFLOW_API_KEY
 
-# 2. 启动 REST 服务（8010）
+# 2. 启动 REST 服务（18020）
 # Windows 务必设置 PYTHONUTF8=1，避免控制台 GBK 编码导致 LightRAG 崩溃
 $env:PYTHONUTF8=1
-kg-svc\.venv\Scripts\python.exe -m uvicorn app:app --app-dir kg-svc --host 127.0.0.1 --port 8010
+kg-svc\.venv\Scripts\python.exe -m uvicorn app:app --app-dir kg-svc --host 127.0.0.1 --port 18020
 ```
 
 说明：
@@ -85,8 +85,8 @@ kg-svc\.venv\Scripts\python.exe -m uvicorn app:app --app-dir kg-svc --host 127.0
 
 | 方式 | 地址 / 命令 |
 |------|-------------|
-| 健康检查 | <http://127.0.0.1:8010/health> |
-| 管理后台 KG 检索页 | frontend-admin `/kg`（经 `/kg-svc` 代理到 8010） |
+| 健康检查 | <http://127.0.0.1:18020/health> |
+| 管理后台 KG 检索页 | frontend-admin `/kg`（经 `/kg-svc` 代理到 18020） |
 | 命令行探针 | `kg-svc\.venv\Scripts\python.exe kg-svc\_probe.py "膝关节术后康复" hybrid` |
 | 直连脚本 | `kg-svc\.venv\Scripts\python.exe kg-svc\smoke_test.py` |
 
@@ -105,22 +105,22 @@ cd frontend
 flutter pub get
 
 # 2. 配置后端地址（见 lib/config/api_config.dart）
-#    - 本机浏览器调试：http://127.0.0.1:8000
-#    - Android 模拟器：http://10.0.2.2:8000
-#    - 真机：改为电脑局域网 IP，例如 http://192.168.1.112:8000
+#    - 本机浏览器调试：http://127.0.0.1:18000
+#    - Android 模拟器：http://10.0.2.2:18000
+#    - 真机：改为电脑局域网 IP，例如 http://192.168.1.112:18000
 ```
 
 ### 本地开发运行
 
 ```powershell
 # Web（Chrome）
-flutter run -d chrome --dart-define=BACKEND_BASE=http://127.0.0.1:8000
+flutter run -d chrome --dart-define=BACKEND_BASE=http://127.0.0.1:18000 --dart-define=CORE_BASE=http://127.0.0.1:18081
 
 # Android 模拟器
-flutter run -d emulator-5554 --dart-define=BACKEND_BASE=http://10.0.2.2:8000
+flutter run -d emulator-5554 --dart-define=BACKEND_BASE=http://10.0.2.2:18000 --dart-define=CORE_BASE=http://10.0.2.2:18081
 
 # Windows 桌面
-flutter run -d windows --dart-define=BACKEND_BASE=http://127.0.0.1:8000
+flutter run -d windows --dart-define=BACKEND_BASE=http://127.0.0.1:18000 --dart-define=CORE_BASE=http://127.0.0.1:18081
 ```
 
 也可直接修改 `frontend/lib/config/api_config.dart` 中的 `defaultValue`，再执行 `flutter run`。
@@ -132,12 +132,12 @@ flutter run -d windows --dart-define=BACKEND_BASE=http://127.0.0.1:8000
 flutter build web --release --dart-define=BACKEND_BASE=
 
 # Android APK
-flutter build apk --release --dart-define=BACKEND_BASE=http://你的后端IP:8000
+flutter build apk --release --dart-define=BACKEND_BASE=http://你的后端IP:18000 --dart-define=CORE_BASE=http://你的后端IP:18081
 
 flutter build apk --release --build-name=1.0.2 --build-number=3
 
 # Windows 桌面
-flutter build windows --release --dart-define=BACKEND_BASE=http://127.0.0.1:8000
+flutter build windows --release --dart-define=BACKEND_BASE=http://127.0.0.1:18000 --dart-define=CORE_BASE=http://127.0.0.1:18081
 ```
 
 Web 镜像打包（Nginx + Docker，用于服务器部署）：

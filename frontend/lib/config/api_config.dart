@@ -1,21 +1,21 @@
 /// AI 服务根地址（问诊 / 评估）。
 ///
-/// - Android 模拟器：`http://10.0.2.2:8000`
-/// - 真机：电脑局域网 IP，例如 `http://192.168.1.112:8000`
+/// - Android 模拟器：`http://10.0.2.2:18000`
+/// - 真机：电脑局域网 IP，例如 `http://192.168.1.112:18000`
 /// - 服务器：`http://101.201.170.95:18000`
 const String kBackendBase = String.fromEnvironment(
   'BACKEND_BASE',
-  defaultValue: 'http://192.168.1.112:8000',
+  defaultValue: 'http://192.168.1.112:18000',
 );
 
 /// core-svc 根地址（视频列表 / 播放 / OTA 检查更新）。
 ///
-/// - Android 模拟器：`http://10.0.2.2:8081`
-/// - 真机：电脑局域网 IP，例如 `http://192.168.1.112:8081`
+/// - Android 模拟器：`http://10.0.2.2:18081`
+/// - 真机：电脑局域网 IP，例如 `http://192.168.1.112:18081`
 /// - 服务器：`http://101.201.170.95:18081`
 const String kCoreBase = String.fromEnvironment(
   'CORE_BASE',
-  defaultValue: 'http://192.168.1.112:8081',
+  defaultValue: 'http://192.168.1.112:18081',
 );
 
 /// 将后端返回的相对路径解析为绝对 URL。

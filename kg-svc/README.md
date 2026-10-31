@@ -30,7 +30,7 @@ $VENV smoke_test.py "肩周炎粘连期的康复训练怎么做？"
 ```bash
 # Windows 下务必设 PYTHONUTF8=1（否则 ascii_colors 进度条会因 GBK 控制台崩溃）
 set PYTHONUTF8=1
-.venv/Scripts/python.exe -m uvicorn app:app --host 0.0.0.0 --port 8010
+.venv/Scripts/python.exe -m uvicorn app:app --host 0.0.0.0 --port 18020
 
 # 自测（用 python 发 UTF-8 请求，避免 Windows 终端中文编码坑）：
 .venv/Scripts/python.exe _probe.py "膝关节术后早期康复训练与禁忌" hybrid

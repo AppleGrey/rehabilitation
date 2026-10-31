@@ -1,6 +1,8 @@
 # 基础设施：PostgreSQL + MinIO
 # 用法（仓库根目录）：
 #   docker compose -f docker-compose.infra.yml up -d
+#
+# 宿主机端口避开常见占用：MinIO 19000/19001（容器内仍是 9000/9001）
 services:
   postgres:
     image: postgres:16
@@ -24,8 +26,8 @@ services:
     container_name: rehabilitation-minio
     command: server /data --console-address ":9001"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "19000:9000"
+      - "19001:9001"
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin

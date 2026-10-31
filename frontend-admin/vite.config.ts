@@ -9,18 +9,18 @@ export default defineConfig({
     allowedHosts: true,
     proxy: {
       '/admin-api': {
-        target: 'http://127.0.0.1:8092',
+        target: 'http://127.0.0.1:18092',
         changeOrigin: true,
       },
       // Same-origin proxy to kg-svc (avoids CORS during local dev)
       '/kg-svc': {
-        target: 'http://127.0.0.1:8010',
+        target: 'http://127.0.0.1:18020',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/kg-svc/, ''),
       },
-      // Same-origin proxy to core-svc video API (:8081)
+      // Same-origin proxy to core-svc video API (:18081)
       '/core-svc': {
-        target: 'http://127.0.0.1:8081',
+        target: 'http://127.0.0.1:18081',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/core-svc/, ''),
       },

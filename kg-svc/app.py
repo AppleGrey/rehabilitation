@@ -4,7 +4,7 @@ kg-svc REST 服务：对内网提供「给一段查询 → 返回权威图谱上
 
 启动（在 kg-svc 目录下，用本服务的 venv）：
     set PYTHONUTF8=1
-    .venv/Scripts/python.exe -m uvicorn app:app --host 0.0.0.0 --port 8010
+    .venv/Scripts/python.exe -m uvicorn app:app --host 0.0.0.0 --port 18020
 
 自测：
     GET  /health

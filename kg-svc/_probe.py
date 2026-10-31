@@ -6,7 +6,7 @@ import json
 import sys
 import urllib.request
 
-URL = "http://127.0.0.1:8010/kg/retrieve"
+URL = "http://127.0.0.1:18020/kg/retrieve"
 query = sys.argv[1] if len(sys.argv) > 1 else "肩周炎粘连期的康复训练方法和禁忌有哪些？"
 mode = sys.argv[2] if len(sys.argv) > 2 else "hybrid"
 

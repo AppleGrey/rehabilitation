@@ -1,7 +1,7 @@
 import type { SessionItem, Snapshot } from './types'
 import { getToken, onUnauthorized } from './auth'
 
-/** Same-origin proxy → core-svc (:8081) */
+/** Same-origin proxy → core-svc (:18081) */
 export const CORE_SVC_BASE = '/core-svc'
 
 export interface VideoItem {
