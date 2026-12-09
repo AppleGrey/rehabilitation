@@ -29,6 +29,7 @@ from ..models import (
 )
 from ..policy.stopping import needs_sp_backfill
 from ..policy.body_parts import question_fingerprint
+from ..policy.question_memory import is_redundant_question
 from ...core.llm_runtime import consult_profile
 from .util import call_json_llm, make_json_llm
 
@@ -381,6 +382,11 @@ def _to_tree(
                 continue  # 无问句无法展示，跳过
             if _is_repeat_question(rn.get("question_text"), asked_fps):
                 logger.info("[LLM-B] 丢弃已问过的复问题: %s", rn.get("question_text"))
+                continue
+            if session is not None and is_redundant_question(
+                session, rn.get("question_text"), rn.get("target_slots") or [],
+            ):
+                logger.info("[LLM-B] 丢弃已采集话题的复问题: %s", rn.get("question_text"))
                 continue
             if not rn.get("answer_type"):
                 rn["answer_type"] = "single_choice" if rn.get("options") else "free_text"

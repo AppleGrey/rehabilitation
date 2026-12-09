@@ -13,6 +13,7 @@ import logging
 from typing import Any, Optional
 
 from .policy import agenda, catalog, scoring, stopping
+from .policy.question_memory import is_redundant_question
 from .llm import agenda_phraser, extractor, tree_builder
 from .clients import kg_client
 from .clients import persistence
@@ -133,6 +134,16 @@ def _append_transcript(session: StrategySession, role: str, text: str) -> None:
         session.transcript = session.transcript[-400:]
 
 
+def _remember_questions(session: StrategySession, events: list[dict]) -> None:
+    """所有提问出口共用记录，包括粗问及异常兜底。"""
+    if not any(ev.get("type") == "input_spec" for ev in events):
+        return
+    for ev in events:
+        text = str(ev.get("content") or "").strip() if ev.get("type") == "text" else ""
+        if text and text not in session.asked_question_texts:
+            session.asked_question_texts.append(text)
+
+
 # ─────────────────── 会话生命周期 ───────────────────
 
 def new_session(session_id: str, user_id: Optional[str] = None) -> tuple[StrategySession, list[dict]]:
@@ -146,6 +157,7 @@ def new_session(session_id: str, user_id: Optional[str] = None) -> tuple[Strateg
     for ev in events:
         if ev.get("type") == "text" and ev.get("content"):
             _append_transcript(session, "assistant", str(ev["content"]))
+    _remember_questions(session, events)
     session.resume_view = _resume_view_from_events(events)
     persistence.save_strategy_state(session)
     return session, events
@@ -180,6 +192,8 @@ def consult_turn(session: StrategySession, user_message: str, conversation_text:
     session.turn_no += 1
     session.budget.asked = session.turn_no
     _append_transcript(session, "user", user_message)
+    # 服务端持有完整问答；客户端只需发送这一轮回答。包含上一问才能理解「内侧」「三周」等省略语。
+    conversation_text = extractor.conversation_context(session) or conversation_text
     try:
         _emit(emit, "thinking", "正在理解你的描述…")
         if session.phase == Phase.WARMUP.value:
@@ -194,6 +208,7 @@ def consult_turn(session: StrategySession, user_message: str, conversation_text:
     for ev in events:
         if ev.get("type") == "text" and ev.get("content"):
             _append_transcript(session, "assistant", str(ev["content"]))
+    _remember_questions(session, events)
     session.resume_view = _resume_view_from_events(events)
     persistence.save_strategy_state(session)
     return events
@@ -204,7 +219,7 @@ def consult_turn(session: StrategySession, user_message: str, conversation_text:
 def _warmup_turn(session: StrategySession, user_message: str, conversation_text: str,
                  emit=None) -> list[dict]:
     trace: list = []
-    res = extractor.extract_seed(session, conversation_text, trace=trace)
+    extractor.extract_seed(session, conversation_text, trace=trace)
 
     if session.seed.quick_redflag:
         return _refer(session, "你描述的情况可能需要尽快线下就医评估，建议先到医院检查，暂不进行自助训练。",
@@ -216,7 +231,8 @@ def _warmup_turn(session: StrategySession, user_message: str, conversation_text:
         return _enter_tree_phase(session, emit=emit)
 
     # 信息还不够，继续粗问（留痕本轮粗问，便于后台看到问诊全过程）
-    q = res.next_question or _warmup_fallback_question(session)
+    # 粗问只补尚未采集的最小种子项，模型建议可能复问已知部位，不能直接展示。
+    q = _warmup_fallback_question(session)
     persistence.save_snapshot(session, trace=trace)
     return [_ev_text(q), _ev_input("free_text", []), _ev_progress(session)]
 
@@ -423,6 +439,13 @@ def _ask_next_agenda(session: StrategySession, *, prev_answer: Optional[str],
 
     phrased = agenda_phraser.phrase(session, item, recent_text=prev_answer or "",
                                     clarify=clarify, trace=trace)
+    # 话题由议程确定，模型措辞若退回已知部位或已回答内容，使用该议题原有问法及选项。
+    if not clarify and is_redundant_question(session, phrased.question_text):
+        phrased.question_text = str(item.get("question") or "")
+        phrased.options = list(item.get("options") or [])
+        phrased.answer_type = item.get("answer_type") or "free_text"
+        if trace is not None:
+            trace.append({"t": "dedup", "action": "重复措辞回落议题模板", "item": item.get("title")})
 
     # ad_hoc 确定性闸门：红旗未清零不采纳；红旗议题不插话；引导问不插话；不可重复；每会话限次
     is_adhoc = False
@@ -432,7 +455,7 @@ def _ask_next_agenda(session: StrategySession, *, prev_answer: Optional[str],
             and item.get("intent") != "red_flag"
             and not stopping.missing_safety_slots(session)
             and session.agenda.get("ad_hoc_asked", 0) < fset.AGENDA_ADHOC_MAX
-            and not agenda.is_duplicate_question(session, phrased.ad_hoc)):
+            and not is_redundant_question(session, phrased.ad_hoc)):
         is_adhoc = True
 
     if is_adhoc:

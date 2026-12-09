@@ -263,6 +263,8 @@ class StrategyTree(_Model):
 class Seed(_Model):
     """主诉种子：建树的根输入。§4.6"""
     body_region: Optional[str] = None
+    # 保留用户给出的具体位置，避免标准部位归一化后丢失「右膝内侧」等信息。
+    pain_location: Optional[str] = None
     chief_complaint: Optional[str] = None
     onset: Optional[str] = None
     mechanism: Optional[str] = None

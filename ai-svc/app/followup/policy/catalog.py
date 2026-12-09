@@ -83,6 +83,10 @@ def init_tree_slots(session: StrategySession) -> None:
         joint = normalize_body_region(seed.body_region) or seed.body_region
         seed.body_region = joint
         _set_known(session, "target_joint", joint)
+    if seed.pain_location:
+        if session.slot("pain_location") is None:
+            session.slots.append(Slot(slot_id="pain_location", title="具体疼痛位置", category=SlotCategory.D))
+        _set_known(session, "pain_location", seed.pain_location)
     stage = _infer_rehab_stage(seed.onset)
     if stage:
         _set_known(session, "rehab_stage", stage)

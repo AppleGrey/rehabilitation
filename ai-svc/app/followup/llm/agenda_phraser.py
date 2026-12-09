@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..models import SlotStatus, StrategySession
 from ...core.llm_runtime import consult_profile
 from .util import call_json_llm, make_json_llm
+from .extractor import conversation_context
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ class PhrasedQuestion(BaseModel):
 _SYSTEM = (
     "你是康复问诊的『提问措辞员』。给定【必须了解的话题】与【对话上下文】，"
     "把该话题写成一个自然、口语、单句的中文问题；不要改变话题的含义，不要一次问两件事。"
+    "已知部位或具体位置不得再询问，也不要改写成已问过的同义问题；用户明确求助的引导式澄清除外。"
     "如话题带选项，可保留或轻度润色选项文案；自由作答类话题 options 给空数组。\n"
     "另外可选：仅当用户最近一句里出现了【话题之外】、值得马上追问的新信息（新症状/新部位/新风险）时，"
     "给一句 ad_hoc 追问，并在 ad_hoc_reason 里说明理由；没有就 ad_hoc 置 null、其余 ad_hoc 字段留空。\n"
@@ -47,7 +49,10 @@ def _known_state_text(session: StrategySession) -> str:
         for s in session.slots
         if s.status == SlotStatus.KNOWN.value and s.value not in (None, "", [])
     ]
-    return "；".join(known[:8]) or "（暂无）"
+    seed = session.seed
+    head = (f"部位：{seed.body_region}；具体位置：{seed.pain_location}；主诉：{seed.chief_complaint}；"
+            f"起病：{seed.onset}；诱因：{seed.mechanism}；目标：{seed.goal}")
+    return head + ("；" + "；".join(known) if known else "")
 
 
 def phrase(session: StrategySession, item: dict, *, recent_text: str = "",
@@ -82,6 +87,8 @@ def phrase(session: StrategySession, item: dict, *, recent_text: str = "",
         user = (
             f"【部位】{session.seed.body_region or '未知'}\n"
             f"【已知信息】{_known_state_text(session)}\n"
+            f"【近期对话】{conversation_context(session) or '（无）'}\n"
+            f"【已问问题】{session.asked_question_texts}\n"
             f"【图谱要点】{kg_ctx or '（无）'}\n"
             f"【必须了解的话题】{item.get('title') or ''}：{item.get('question') or ''}\n"
             f"【期望回答形式】{item.get('answer_type') or 'free_text'}"

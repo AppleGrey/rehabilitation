@@ -19,24 +19,11 @@ from ..models import (
     StrategyTree,
     StrategyTreeNode,
 )
-from .body_parts import question_fingerprint
-
-
-def _asked_fps(session: StrategySession) -> set[str]:
-    return {question_fingerprint(q) for q in (session.asked_question_texts or []) if q}
+from .question_memory import is_redundant_question
 
 
 def _is_asked_question(node: StrategyTreeNode, session: StrategySession) -> bool:
-    fp = question_fingerprint(node.question_text)
-    if not fp:
-        return False
-    asked = _asked_fps(session)
-    if fp in asked:
-        return True
-    for old in asked:
-        if old and min(len(fp), len(old)) >= 8 and (fp in old or old in fp):
-            return True
-    return False
+    return is_redundant_question(session, node.question_text, node.target_slots)
 
 
 # ─────────────────── 不确定性 / 信息增益 ───────────────────

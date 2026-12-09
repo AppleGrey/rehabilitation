@@ -381,7 +381,7 @@ async def ai_consult(req: ConsultRequest, user_id: str = Depends(current_user_id
     if session is None:
         raise HTTPException(status_code=404, detail="会话不存在，请先调用 /api/ai/consult/new")
 
-    # 拼一份对话文本供粗问阶段的种子抽取（简单累积用户输入）
+    # planner 从服务端 transcript 构建问答上下文，客户端仅传最新回答。
     conversation_text = req.user_message
 
     async def event_stream():

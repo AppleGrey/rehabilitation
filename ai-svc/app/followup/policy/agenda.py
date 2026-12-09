@@ -137,7 +137,8 @@ def _items_for(joint: str) -> list[dict]:
         dict(key="pain_location", intent="differential", title="疼痛位置", slot_id="agenda_pain_location",
              category="D",
              question=f"{short}具体是哪个位置不舒服？范围大不大，会不会往别的地方串？",
-             answer_type="free_text", options=[], clarify_options=list(location_clarify)),
+             answer_type="free_text", options=[], seed_fields=("pain_location",),
+             clarify_options=list(location_clarify)),
         dict(key="aggravating", intent="differential", title="加重与缓解", slot_id="agenda_aggravating",
              category="D",
              question="做什么的时候最难受？反过来，什么姿势或处理会让它轻一点？",
@@ -244,9 +245,36 @@ def _ensure_slots(session: StrategySession, items: list[dict]) -> None:
 # ─────────── 覆盖度 / 预计问题数 / 停止判据（全确定性）───────────
 
 def covered_count(session: StrategySession) -> tuple[int, int]:
+    sync_coverage(session)
     items = (session.agenda or {}).get("items") or []
     covered = sum(1 for it in items if it.get("status") == "covered")
     return covered, len(items)
+
+
+def sync_coverage(session: StrategySession) -> None:
+    """主动补充的事实及恢复后的已知槽，同步到议程，避免另起一轮重复采集。"""
+    state = session.agenda or {}
+    for item in state.get("items") or []:
+        slot = session.slot(item.get("slot_id") or "")
+        value = slot.value if slot and slot.status == SlotStatus.KNOWN.value else None
+        if value in (None, "", []):
+            # 兼容旧会话及不同模式下保存的 seed 信息。
+            seed_fields = item.get("seed_fields") or {
+                "agenda_pain_location": ("pain_location",),
+                "agenda_onset": ("onset", "mechanism"),
+                "agenda_goal": ("goal",),
+            }.get(item.get("slot_id"), ())
+            vals = [getattr(session.seed, name, None) for name in seed_fields]
+            value = "；".join(str(v) for v in vals if v) or None
+        if value in (None, "", []):
+            continue
+        item["status"] = "covered"
+        item["value"] = value
+        if slot is not None:
+            slot.status = SlotStatus.KNOWN.value
+            slot.value = value
+        if state.get("pending_clarify") == item.get("slot_id"):
+            state["pending_clarify"] = None
 
 
 def asked_count(session: StrategySession) -> int:
@@ -316,12 +344,16 @@ def stop_decision(session: StrategySession):
 
 def pick_next(session: StrategySession) -> Optional[dict]:
     """下一个要问的条目：红旗未覆盖优先 → 上一答触发的子问题 → 议程顺序第一个未覆盖。"""
+    sync_coverage(session)
     agenda = session.agenda or {}
     items = agenda.get("items") or []
     for it in items:
         if it.get("intent") == "red_flag" and it.get("status") == "missing":
             return it
     for sq in agenda.get("pending_sub") or []:
+        slot = session.slot(sq.get("slot_id") or "")
+        if slot and slot.status != SlotStatus.MISSING.value:
+            continue
         return sq
     for it in items:
         if it.get("status") == "missing":

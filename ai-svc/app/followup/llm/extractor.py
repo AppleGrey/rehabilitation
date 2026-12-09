@@ -69,6 +69,8 @@ _SYSTEM = (
     "只做三件事并以 JSON 输出：\n"
     "1) facts：从用户回答里抽取到的结构化事实，每条给 slot_id（尽量对齐已知槽的 id）、value、"
     "confidence(0~1)、evidence_span(引用用户原话片段)。抽不到就空数组。\n"
+    "结合【上一问题】理解简短回答（如『内侧』『没有』『4分』），slot_id 必须对齐【信息槽】。"
+    "用户主动补充其他话题的信息也要抽取；已知事实未被用户明确更正时保留，不要用空值覆盖。\n"
     "2) hypothesis_deltas：对每个候选假设给方向 delta(‘+’支持/‘-’反对/‘0’中性)、new_conf(0~1)、一句 rationale。"
     "**关键：如果这次回答对区分候选有明显指向，就让相关候选的置信明显移动**（比如支持的从 0.4 提到 0.65，"
     "反对的从 0.3 降到 0.12），不要每次只微调 ±0.05；只有当回答确实没有区分力时才小幅调整。"
@@ -80,6 +82,9 @@ _SYSTEM = (
 
 _USER_TMPL = (
     "【已知状态】\n{known_state}\n\n"
+    "【信息槽】\n{slots}\n\n"
+    "【上一问题】\n{previous_question}\n\n"
+    "【近期对话】\n{conversation}\n\n"
     "【当前候选假设】\n{hypotheses}\n\n"
     "【图谱要点】\n{kg_context}\n\n"
     "【用户最新回答】\n{user_message}\n\n"
@@ -94,8 +99,29 @@ def _known_state_text(session: StrategySession) -> str:
         if s.status == SlotStatus.KNOWN.value
     ]
     seed = session.seed
-    head = f"部位={seed.body_region} 主诉={seed.chief_complaint} 起病={seed.onset} 诱因={seed.mechanism} 目标={seed.goal}"
+    head = (f"部位={seed.body_region} 具体位置={seed.pain_location} 主诉={seed.chief_complaint} "
+            f"起病={seed.onset} 诱因={seed.mechanism} 目标={seed.goal}")
     return head + ("\n" + "\n".join(known) if known else "")
+
+
+def conversation_context(session: StrategySession) -> str:
+    """近期原始问答补足省略语的语境；较早已确认的信息由 seed/slots 持续保留。"""
+    return "\n".join(
+        f"{'用户' if row.get('role') == 'user' else '助手'}：{str(row.get('text') or '')[:800]}"
+        for row in session.transcript[-12:]
+    )
+
+
+def _previous_question(session: StrategySession) -> str:
+    current = (session.agenda or {}).get("current") or {}
+    if current.get("question"):
+        return str(current["question"])
+    if session.tree:
+        node = session.tree.node(session.current_tree_node_id)
+        if node and node.question_text:
+            return node.question_text
+    return next((str(row.get("text") or "") for row in reversed(session.transcript)
+                 if row.get("role") == "assistant"), "（无）")
 
 
 def _hyp_text(session: StrategySession) -> str:
@@ -115,6 +141,9 @@ def perceive(session: StrategySession, user_message: str, kg_context: str = "",
     llm = make_json_llm(temperature=consult_profile().temperature, max_tokens=1200)
     user = _USER_TMPL.format(
         known_state=_known_state_text(session),
+        slots="\n".join(f"- {s.slot_id}：{s.title}（{s.status}）" for s in session.slots),
+        previous_question=_previous_question(session),
+        conversation=conversation_context(session) or "（无）",
         hypotheses=_hyp_text(session),
         kg_context=(kg_context[:2000] if kg_context else "（无）"),
         user_message=user_message,
@@ -145,15 +174,29 @@ def perceive(session: StrategySession, user_message: str, kg_context: str = "",
 def apply_facts(session: StrategySession, facts: list[PerceptFact]) -> list[dict]:
     """
     把抽到的事实写入对应槽（status→known, value）。返回已应用事实（供事件落库）。
-    槽不存在时忽略（槽由 kg/tree_builder 产生；seed 字段由 planner 另行对齐）。
+    同时对齐主诉种子中的标准字段；空事实不清除已确认信息。
     """
     applied: list[dict] = []
+    seed_fields = {"body_region": "body_region", "target_joint": "body_region",
+                   "pain_location": "pain_location", "agenda_pain_location": "pain_location",
+                   "chief_complaint": "chief_complaint", "onset": "onset",
+                   "mechanism": "mechanism", "goal": "goal", "agenda_goal": "goal"}
     for f in facts:
+        empty = f.value in (None, "", [])
+        field = seed_fields.get(f.slot_id)
+        if field and not empty:
+            val = normalize_body_region(str(f.value)) if field == "body_region" else str(f.value)
+            if val:
+                setattr(session.seed, field, val)
         slot = session.slot(f.slot_id)
         if slot is None:
+            if field and not empty:
+                applied.append({"slot_id": f.slot_id, "value": f.value, "evidence": f.evidence_span})
             continue
-        if f.value in (None, "", []):
+        if empty:
             # 用户明确说不清 → unknown（降权、不反复问）
+            if slot.status == SlotStatus.KNOWN.value:
+                continue
             slot.status = SlotStatus.UNKNOWN.value
         else:
             slot.status = SlotStatus.KNOWN.value
@@ -214,6 +257,7 @@ def update_hypotheses(session: StrategySession, deltas: list[HypothesisDelta]) -
 
 class SeedExtract(_M):
     body_region: Optional[str] = None
+    pain_location: Optional[str] = None
     chief_complaint: Optional[str] = None
     onset: Optional[str] = None
     mechanism: Optional[str] = None
@@ -224,12 +268,16 @@ class SeedExtract(_M):
 
 _SEED_SYSTEM = (
     "你是康复问诊的开场收集器。读入至今的对话，抽取『主诉种子』并以 JSON 输出："
-    "body_region(部位)、chief_complaint(主诉)、onset(起病多久)、mechanism(诱因:无外伤/扭伤/术后)、"
+    "body_region(部位)、pain_location(具体疼痛位置)、chief_complaint(主诉)、onset(起病多久)、mechanism(诱因:无外伤/扭伤/术后)、"
     "goal(康复目标)、quick_redflag(是否有需立即就医的明显危险信号)。\n"
     f"**body_region 必须且只能是以下标准部位之一**：{joints_prompt_list()}。"
     "用户说「脖子/颈椎」→颈部，「膝盖/右膝」→膝关节，「肩膀」→肩部，「胯/髋关节」→髋部，"
     "「脚踝」→踝关节，「腰/腰椎」→腰部，「手肘」→肘部。"
     "禁止输出「脖子」「膝盖」等口语或带左右侧别的写法；无法归入上述七项时 body_region 置 null 并在 next_question 追问部位。\n"
+    "pain_location 保留用户已明确说出的前后/内外侧/局部位置及侧别，例如『右膝内侧』。"
+    "只说『膝盖』或『右膝』不算具体位置，pain_location 置 null，不要猜测。"
+    "结合助手上一问理解简短回答；只抽用户陈述，不能把助手的问题或选项当成用户事实。"
+    "已知种子里有的信息无需再问，空字段不得抹掉已知信息。\n"
     "若部位/主诉/起病三者尚不全，给一句自然、通俗、单句的 next_question 继续询问最关键的缺口；"
     "信息已足够则 next_question 置空。不下诊断，只输出 JSON。"
 )
@@ -245,7 +293,7 @@ def extract_seed(session: StrategySession, conversation_text: str,
         f"【已知种子】{session.seed.model_dump()}\n\n"
         f"【标准部位白名单】{joints_prompt_list()}\n\n"
         f"【对话】\n{conversation_text}\n\n"
-        '请输出 JSON：{"body_region":...,"chief_complaint":...,"onset":...,'
+        '请输出 JSON：{"body_region":...,"pain_location":...,"chief_complaint":...,"onset":...,'
         '"mechanism":...,"goal":...,"quick_redflag":false,"next_question":...}'
     )
     data, raw = call_json_llm(llm, _SEED_SYSTEM, user)
@@ -268,7 +316,7 @@ def extract_seed(session: StrategySession, conversation_text: str,
         fixed = normalize_body_region(s.body_region)
         if fixed:
             s.body_region = fixed
-    for field in ("body_region", "chief_complaint", "onset", "mechanism", "goal"):
+    for field in ("body_region", "pain_location", "chief_complaint", "onset", "mechanism", "goal"):
         val = getattr(res, field)
         if val and not getattr(s, field):
             setattr(s, field, val)
